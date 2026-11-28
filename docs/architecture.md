@@ -14,7 +14,11 @@
 
 ## 動かし方
 
-コンテナランタイムに **Podman** を使う。Docker Desktop は不要。
+コンテナランタイムに **WSLc**(WSL に同梱の `wslc`。3.0.4.0 以上)を使う。Docker Desktop は不要。AppHost は環境変数 `ASPIRE_CONTAINER_RUNTIME=wslc` で WSLc を使う(設定の後に開いたターミナルで有効)。結合テストは WSLc では動かない([tests.md](tests.md))。
+
+```powershell
+[Environment]::SetEnvironmentVariable('ASPIRE_CONTAINER_RUNTIME', 'wslc', 'User')
+```
 
 ```bash
 dotnet run --project src/Template.ApiServer.AppHost
@@ -29,11 +33,11 @@ AppHost が PostgreSQL と Valkey のコンテナを起動し、PostgreSQL の�
 `initializer` リソースは、表を作って終わるコンソール(`src/Template.ApiServer.Initializer`)。Host の `Assets/Data/Schema.sql` をリンクで取り込み、API の起動時の作成と同じ `DatabaseService.InitializeAsync` で流す。
 
 ```csharp
-var initializer = builder.AddProject<Projects.Template_ApiServer_Initializer>("initializer")
+var initializer = builder.AddDotnetProject("initializer", "../Template.ApiServer.Initializer/Template.ApiServer.Initializer.csproj")
     .WithReference(database, connectionName: "Default")
     .WaitFor(database);
 
-var apiserver = builder.AddProject<Projects.Template_ApiServer_Host>("apiserver")
+var apiserver = builder.AddDotnetProject("apiserver", "../Template.ApiServer.Host/Template.ApiServer.Host.csproj")
     // ...
     .WithEnvironment("Database__Initialize", "false")
     .WaitForCompletion(initializer)
@@ -77,6 +81,6 @@ builder.AddYarp("gateway")
 | AppHost | API のみ | PostgreSQL / Valkey / YARP(gateway)コンテナと `initializer` を含む |
 | 表の作成 | API の起動時に `Schema.sql` を流す | `initializer` が先に流し、API の起動時の作成は設定(`Database:Initialize`)で止める |
 | キャッシュ | `AddMemoryCache` のみ(未使用) | HybridCache(メモリ + Valkey)で一覧をキャッシュし、更新系で無効化。公開エンドポイントの出力キャッシュも Valkey |
-| 結合テスト | インメモリ | Testcontainers(postgres:18-alpine / valkey:9.1-alpine)。ランタイムが無ければスキップ |
+| 結合テスト | インメモリ | Testcontainers(postgres:18-alpine / valkey:9.1-alpine。Docker か Podman が要る)。ランタイムが無ければスキップ |
 
 API の構造そのものは同じ。**差分は永続化層・キャッシュとオーケストレーションに閉じている**。

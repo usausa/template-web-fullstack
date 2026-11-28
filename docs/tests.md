@@ -1,6 +1,6 @@
 # 結合テスト(Testcontainers)
 
-結合テストは PostgreSQL と Valkey(`valkey/valkey:9.1-alpine`。Redis モジュールをイメージ差し替えで流用)のコンテナを Testcontainers で起動する。**コンテナランタイム(Docker / Podman)が無い環境では全件スキップ**され、失敗にはならない(CI 向け)。
+結合テストは PostgreSQL と Valkey(`valkey/valkey:9.1-alpine`。Redis モジュールをイメージ差し替えで流用)のコンテナを Testcontainers で起動する。**コンテナランタイム(Docker / Podman)が無い環境では全件スキップ**され、失敗にはならない(CI 向け)。WSLc は Docker Engine の API を持たないので Testcontainers からは使えない。AppHost を WSLc で動かす環境でも、結合テストの前に Docker か Podman を起動しておく。
 
 | `TEST_CONTAINER` | 動作 |
 |---|---|

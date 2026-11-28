@@ -9,12 +9,12 @@ var database = postgres.AddDatabase("template");
 var cache = builder.AddValkey("cache")
     .WithDataVolume();
 
-var initializer = builder.AddProject<Projects.Template_ApiServer_Initializer>("initializer")
+var initializer = builder.AddDotnetProject("initializer", "../Template.ApiServer.Initializer/Template.ApiServer.Initializer.csproj")
     .WithReference(database, connectionName: "Default")
     .WaitFor(database);
 
 // 接続文字列はConnectionStrings__Default / ConnectionStrings__cacheとして注入され、appsettingsの既定値を上書きする
-var apiserver = builder.AddProject<Projects.Template_ApiServer_Host>("apiserver")
+var apiserver = builder.AddDotnetProject("apiserver", "../Template.ApiServer.Host/Template.ApiServer.Host.csproj")
     .WithReference(database, connectionName: "Default")
     .WithReference(cache)
     .WithEnvironment("Database__Initialize", "false")
