@@ -9,7 +9,7 @@
 | 初期化 | ✅ | AppHost が `initializer`(`src/Template.ApiServer.Initializer`)を先に動かし、表を作ってから API を起動する(下記) |
 | PostgreSQL の管理画面 | ✅ | AppHost が pgweb(`WithPgWeb()`。`sosedoff/pgweb:0.17.0`・MIT)をコンテナで起動する。ダッシュボードの `pgweb` の URL から、`template` の表の閲覧と SQL の実行ができる |
 | Valkey | ✅ | AppHost がコンテナとして起動。HybridCache の L2 と出力キャッシュの保管先(下記)。Redis 互換(BSD-3)。**Redis 本体はライセンス(RSAL / SSPL / AGPL)の理由で使わない** |
-| YARP | ✅ | AppHost がコンテナ(`Aspire.Hosting.Yarp`)として起動する前段のリバースプロキシ。`/api/*` を API へ振り分ける(下記) |
+| YARP | ✅ | AppHost がコンテナ(`Aspire.Hosting.Yarp`)として起動する前段のリバースプロキシ。`/api/*` を 2 つの API(`apiserver1`・`apiserver2`)へ交互に振り分ける(下記) |
 | フロントエンド | 未実装 | API の外側に置く要素。候補は Blazor WASM |
 
 ## 動かし方
@@ -24,7 +24,7 @@
 dotnet run --project src/Template.ApiServer.AppHost
 ```
 
-AppHost が PostgreSQL と Valkey のコンテナを起動し、PostgreSQL の準備完了を待って `initializer` が表を作る。API は `initializer` の終了と Valkey の準備完了を待ってから起動する。接続文字列は `ConnectionStrings__Default` / `ConnectionStrings__cache` として注入され、`appsettings.json` の既定値(`localhost` の 5432 / 6379)を上書きする。Valkey のパスワードは AppHost が生成し、接続文字列に含まれる。
+AppHost が PostgreSQL と Valkey のコンテナを起動し、PostgreSQL の準備完了を待って `initializer` が表を作る。2 つの API(`apiserver1`・`apiserver2`)は `initializer` の終了と Valkey の準備完了を待ってから起動する。接続文字列は `ConnectionStrings__Default` / `ConnectionStrings__cache` として注入され、`appsettings.json` の既定値(`localhost` の 5432 / 6379)を上書きする。Valkey のパスワードは AppHost が生成し、接続文字列に含まれる。
 
 データは名前付きボリュームへ残るため、再起動しても消えない。`Schema.sql` は `CREATE TABLE IF NOT EXISTS` なので、表に列を足したときは既存のボリュームの表は変わらない(ボリュームを消して作り直すか、pgweb から `ALTER TABLE` を流す)。
 
@@ -37,10 +37,16 @@ var initializer = builder.AddDotnetProject("initializer", "../Template.ApiServer
     .WithReference(database, connectionName: "Default")
     .WaitFor(database);
 
-var apiserver = builder.AddDotnetProject("apiserver", "../Template.ApiServer.Host/Template.ApiServer.Host.csproj")
-    // ...
-    .WithEnvironment("Database__Initialize", "false")
-    .WaitForCompletion(initializer)
+var apiserver1 = AddApiServer("apiserver1", 8081);
+var apiserver2 = AddApiServer("apiserver2", 8082)
+    .WithEnvironment("Prometheus__Uri", "http://localhost:9465");
+
+IResourceBuilder<DotnetProjectResource> AddApiServer(string name, int port) =>
+    builder.AddDotnetProject(name, "../Template.ApiServer.Host/Template.ApiServer.Host.csproj")
+        .WithEndpoint("http", endpoint => endpoint.Port = port)
+        // ...
+        .WithEnvironment("Database__Initialize", "false")
+        .WaitForCompletion(initializer)
 ```
 
 - API は `WaitForCompletion` で `initializer` が正常に終わる(終了コード 0)のを待つ。表を作れなければ `initializer` は 0 以外で終わり、API は起動しない
@@ -49,15 +55,38 @@ var apiserver = builder.AddDotnetProject("apiserver", "../Template.ApiServer.Hos
 
 ### 前段プロキシ(YARP)
 
-`gateway` リソースが YARP のコンテナ(`mcr.microsoft.com/dotnet/nightly/yarp`)で、API の準備完了を待ってから起動する。プロジェクトは増やさず、経路は AppHost の `WithConfiguration` で書く。
+`gateway` リソースが YARP のコンテナ(`mcr.microsoft.com/dotnet/nightly/yarp`)で、2 つの API の準備完了を待ってから起動する。プロジェクトは増やさず、経路は AppHost の `WithConfiguration` で書く。
 
 ```csharp
 builder.AddYarp("gateway")
-    .WithConfiguration(yarp => yarp.AddRoute("/api/{**catch-all}", apiserver))
-    .WaitFor(apiserver);
+    .WithHostPort(8080)
+    .WithConfiguration(yarp =>
+    {
+        var cluster = yarp.AddCluster("apiserver", [apiserver1.GetEndpoint("http"), apiserver2.GetEndpoint("http")])
+            .WithLoadBalancingPolicy(LoadBalancingPolicies.RoundRobin)
+            .WithHealthCheckConfig(new HealthCheckConfig
+            {
+                Active = new ActiveHealthCheckConfig
+                {
+                    Enabled = true,
+                    Interval = TimeSpan.FromSeconds(10),
+                    Path = "/health"
+                }
+            });
+        yarp.AddRoute("/api/{**catch-all}", cluster);
+    })
+    .WithReference(apiserver1)
+    .WithReference(apiserver2)
+    .WaitFor(apiserver1)
+    .WaitFor(apiserver2);
 ```
 
-`/api/*` だけを API へ転送する(`/health` や `/swagger` は API 直接)。gateway のホスト側ポートはダッシュボードで確認する。フロントエンド等を足す場合は `AddRoute` を追加し、経路で振り分ける。レート制限やカスタムミドルウェアが要る場合は YARP をプロジェクト化する(`src/Template.ApiServer.Gateway`)。
+- `/api/*` だけを 2 つの API へ交互に転送する(`RoundRobin`)。`/health` を 10 秒ごとに見て、応答しない API を外す。API を止めた直後は、外れるまでの 20 秒ほど、止めた API へ回った要求が失敗する
+- ポートは gateway が 8080、`apiserver1`・`apiserver2` が 8081・8082。API を単体で起動するときは 8080。`/health` や `/swagger` は各 API へ直接
+- 2 宛先のクラスター(`AddCluster(name, destinations)`)は gateway に参照を足さないので、2 つの API の `WithReference` を書く。`WithReplicas` は使わない(run では DCP のプロキシ 1 つが YARP の宛先になり、YARP の振り分けとヘルスチェックが API ごとに効かない)
+- 2 つ目の API の Prometheus の待ち受けは `http://localhost:9465`(同じポートを取り合うと API が終了する)。ファイルのログは、後から開いたプロセスが連番のファイル(`Template.ApiServer.Host_<日付>_001.log`)へ書く
+- ダッシュボードの構造化ログとトレースは、2 つの API が `Template.ApiServer.Host` の 1 つにまとまる(コンソールのログはリソースごとに分かれる)
+- フロントエンド等を足す場合は `AddRoute` を追加し、経路で振り分ける。レート制限やカスタムミドルウェアが要る場合は YARP をプロジェクト化する(`src/Template.ApiServer.Gateway`)
 
 ### キャッシュ(Valkey + HybridCache)
 
@@ -78,7 +107,7 @@ builder.AddYarp("gateway")
 | 項目 | web-api | fullstack |
 |---|---|---|
 | DB | SQLite | PostgreSQL |
-| AppHost | API のみ | PostgreSQL / Valkey / YARP(gateway)コンテナと `initializer` を含む |
+| AppHost | API のみ | PostgreSQL / Valkey / YARP(gateway)コンテナと `initializer`、API 2 つ(gateway が振り分ける)を含む |
 | 表の作成 | API の起動時に `Schema.sql` を流す | `initializer` が先に流し、API の起動時の作成は設定(`Database:Initialize`)で止める |
 | キャッシュ | `AddMemoryCache` のみ(未使用) | HybridCache(メモリ + Valkey)で一覧をキャッシュし、更新系で無効化。公開エンドポイントの出力キャッシュも Valkey |
 | 結合テスト | インメモリ | Testcontainers(postgres:18-alpine / valkey:9.1-alpine。Docker か Podman が要る)。ランタイムが無ければスキップ |

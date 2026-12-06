@@ -7,7 +7,7 @@
 | Category | Feature |
 | --- | --- |
 | API | Same as template-web-api / PostgreSQL (Npgsql) |
-| Aspire | AppHost / PostgreSQL / Data initializer / pgweb / Valkey / YARP gateway |
+| Aspire | AppHost / PostgreSQL / Data initializer / pgweb / Valkey / YARP gateway (2 API instances, round robin) |
 | Cache | HybridCache (memory + Valkey) / Output cache (Valkey) |
 | Test | Integration (Testcontainers) |
 
