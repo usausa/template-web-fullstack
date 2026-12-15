@@ -550,6 +550,7 @@ public static class ApplicationExtensions
         });
         builder.Services.AddSingleton<IDialect>(new DelegateDialect(
             static ex => ex is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation },
+            static ex => ex is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation or PostgresErrorCodes.RestrictViolation },
             static x => Regex.Replace(x, @"[%_\\]", @"\$0")));
         builder.Services.AddDataAccessors(typeof(DataAccessor).Assembly);
 
