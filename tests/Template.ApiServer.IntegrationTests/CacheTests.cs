@@ -7,7 +7,6 @@ using Microsoft.Extensions.DependencyInjection;
 
 using Template.ApiServer.Host.Endpoints;
 
-// 一覧がValkey(L2)へ載ること、更新系で無効化されて最新が返ることを確認する
 public sealed class CacheTests : IClassFixture<TestApplicationFactory>
 {
     private readonly TestApplicationFactory factory;
@@ -31,7 +30,6 @@ public sealed class CacheTests : IClassFixture<TestApplicationFactory>
 
         // Act
         var first = await client.GetFromJsonAsync<DataListResponse>(new Uri("/api/v1/data?name=CacheItem", UriKind.Relative), TestContext.Current.CancellationToken);
-        // HybridCacheはL2へ利用側のキーそのままで保存する(DataServiceのキー形式)
         var cached = await factory.Services.GetRequiredService<IDistributedCache>().GetAsync("data:list:CacheItem:Id:False:0:20", TestContext.Current.CancellationToken);
         var update = await client.PutAsJsonAsync(new Uri($"/api/v1/data/{created!.Id}", UriKind.Relative), new DataUpdateRequest { Name = "CacheItem", Value = 2 }, TestContext.Current.CancellationToken);
         var second = await client.GetFromJsonAsync<DataListResponse>(new Uri("/api/v1/data?name=CacheItem", UriKind.Relative), TestContext.Current.CancellationToken);

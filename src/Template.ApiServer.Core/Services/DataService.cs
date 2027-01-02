@@ -8,7 +8,6 @@ using Template.ApiServer.Models.Entity;
 
 public sealed class DataService
 {
-    // 一覧の結果はHybridCache(メモリ + Valkey)に載せ、更新系でタグごと無効化する。有効期限はHybridCacheの既定(L2は5分、L1は1分)
     private const string CacheTag = "data";
 
     private static readonly string[] CacheTags = [CacheTag];
@@ -36,7 +35,6 @@ public sealed class DataService
     public ValueTask<int> CountAsync(string? name, CancellationToken cancellationToken = default) =>
         dataAccessor.CountAsync(dialect.Match(name), cancellationToken);
 
-    // 検索条件ごとにキャッシュする
     public ValueTask<PagedResult<DataEntity>> QueryPageAsync(string? name, DataSort sort, bool desc, int page, int size, CancellationToken cancellationToken = default) =>
         cache.GetOrCreateAsync(
             $"data:list:{name}:{sort}:{desc}:{page}:{size}",
@@ -78,7 +76,6 @@ public sealed class DataService
         }
     }
 
-    // version を指定した更新は一致した行だけ書き換える(楽観的同時実行制御)。null なら無条件
     public async ValueTask<DataUpdateResult> UpdateAsync(long id, string name, int value, int? version = null)
     {
         try
@@ -90,7 +87,6 @@ public sealed class DataService
                 return new DataUpdateResult(DataWriteStatus.Success, updated.Value);
             }
 
-            // 行が無いのか版が違うのかを分ける
             var exists = version.HasValue && await dataAccessor.QueryAsync(id) is not null;
             return new DataUpdateResult(exists ? DataWriteStatus.VersionMismatch : DataWriteStatus.NotFound, 0);
         }

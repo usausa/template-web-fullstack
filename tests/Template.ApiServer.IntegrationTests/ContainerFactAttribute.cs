@@ -2,7 +2,6 @@ namespace Template.ApiServer;
 
 using System.Runtime.CompilerServices;
 
-// コンテナランタイムが無いときはスキップするFact
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class ContainerFactAttribute : FactAttribute
 {

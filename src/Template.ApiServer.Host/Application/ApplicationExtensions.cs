@@ -198,7 +198,7 @@ public static class ApplicationExtensions
             app.UseHsts();
         }
 
-        // Headers (API のみのためCSPは付けない)
+        // Headers
         app.UseMiddleware<SecurityHeadersMiddleware>(new SecurityHeadersOption());
 
         return app;
@@ -564,7 +564,6 @@ public static class ApplicationExtensions
         // Output cache
         builder.Services.AddOutputCache(static options =>
         {
-            // 認証なしの公開エンドポイント用。既定ポリシーはAuthorizationヘッダー付きの要求とSet-Cookie付きの応答を保存しない
             options.AddPolicy(CachePolicies.Public, static policy => policy.Expire(TimeSpan.FromSeconds(30)));
         });
         builder.Services.AddStackExchangeRedisOutputCache(options =>
@@ -704,7 +703,6 @@ public static class ApplicationExtensions
     // Profiler
     //--------------------------------------------------------------------------------
 
-    // SQLトレースをログ/テレメトリそれぞれの設定で有効化する
     private static IProfileListener? CreateProfileListener(IServiceProvider provider, ProfilerSetting setting)
     {
         var listeners = new List<IProfileListener>();

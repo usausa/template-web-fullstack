@@ -19,12 +19,12 @@ var initializer = builder.AddDotnetProject("initializer", "../Template.ApiServer
     .WithReference(database, connectionName: "Default")
     .WaitFor(database);
 
-// 接続文字列はConnectionStrings__Default / ConnectionStrings__cacheとして注入され、appsettingsの既定値を上書きする
+// API server
 var apiserver1 = AddApiServer("apiserver1", 8081);
 var apiserver2 = AddApiServer("apiserver2", 8082)
     .WithEnvironment("Prometheus__Uri", "http://localhost:9465");
 
-// 前段のリバースプロキシ。/api を API へ振り分ける(別サービスを足す場合は経路を追加する)
+// Gateway
 builder.AddYarp("gateway")
     .WithHostPort(8080)
     .WithConfiguration(yarp =>
